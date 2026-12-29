@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PicoTTS playground</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f5f1,#171817);--card:light-dark(#fff,#212322);--ink:light-dark(#1d211f,#eceeea);--dim:light-dark(#5d655f,#a2aaa4);--line:light-dark(#d6d8d0,#3a3e3b);--go:light-dark(#17603f,#7fd3a6);--on:light-dark(#fff,#10231a);--bad:light-dark(#a32a1c,#ff9b8c)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:680px;margin:0 auto;padding:40px 20px 64px}
+h1{font-size:1.6rem;line-height:1.2;margin:0 0 4px}
+h2{font-size:1rem;margin:36px 0 12px}
+p{margin:0}.dim{color:var(--dim);font-size:.9rem}
+form{margin-top:24px}
+label,legend{font-weight:600;font-size:.9rem;padding:0}
+textarea{display:block;width:100%;min-height:130px;margin-top:6px;padding:12px 14px;font:inherit;font-size:1.1rem;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;resize:vertical}
+.under{display:flex;justify-content:space-between;gap:16px;margin-top:8px}
+.link{font:inherit;font-size:.9rem;color:var(--go);background:none;border:0;padding:4px 0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.row{display:flex;flex-wrap:wrap;gap:20px 40px;margin:20px 0}
+fieldset{border:0;padding:0;margin:0}
+.opts{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:6px}
+.opts label{font-weight:400;font-size:1rem;display:flex;align-items:center;gap:7px;min-height:32px;cursor:pointer}
+input{accent-color:var(--go)}
+input[type=range]{display:block;width:200px;height:32px;margin-top:6px}
+.go{font:inherit;font-weight:600;min-height:44px;padding:0 22px;border:0;border-radius:8px;background:var(--go);color:var(--on);cursor:pointer}
+.go:disabled{opacity:.6;cursor:progress}
+:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+#error{color:var(--bad);margin-top:12px}#error:empty{display:none}
+ol{list-style:none;margin:0;padding:0}
+li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px}
+li p:first-child{overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+audio{display:block;width:100%;height:40px;margin:10px 0 6px}
+.meta{display:flex;justify-content:space-between;gap:12px}
+a{color:var(--go)}
+</style>
+</head>
+<body>
+<main>
+<h1>PicoTTS playground</h1>
+<p class="dim">English speech from a 10 KB voice, generated on this computer.</p>
+<form id="form">
+  <label for="text">Text to speak</label>
+  <textarea id="text" maxlength="2000" autofocus>How are you today? The train leaves in ten minutes.</textarea>
+  <div class="under"><button type="button" class="link" id="example">Try another example</button><span class="dim" id="count"></span></div>
+  <div class="row">
+    <fieldset><legend>Voice</legend><div class="opts">
+      <label><input type="radio" name="voice" value="retrained" checked>Retrained (yours)</label>
+      <label><input type="radio" name="voice" value="published">Published</label>
+    </div></fieldset>
+    <div><label for="speed">Speed: <output id="speedOut" for="speed">1×</output></label>
+    <input type="range" id="speed" min="0.75" max="1.5" step="0.05" value="1"></div>
+  </div>
+  <button class="go" id="go">Generate audio</button>
+  <p id="error" role="alert"></p>
+</form>
+<section id="results" hidden>
+  <h2>Generated audio</h2>
+  <ol id="list"></ol>
+  <p class="dim">Clips disappear when you reload the page. Download the ones you want to keep.</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id), text=$('text'), go=$('go');
+const examples=['Good morning everyone, and welcome.','Science helps us understand the world.','Can you turn off the lights before you leave?','One, two, three, four, five.','She bought a new blue car, and he forgot his keys at home.'];
+let next=0;
+const count=()=>$('count').textContent=text.value.length+' / 2000';
+text.oninput=count; count();
+$('example').onclick=()=>{text.value=examples[next++%examples.length];count();text.focus()};
+$('speed').oninput=e=>$('speedOut').textContent=+e.target.value+'×';
+text.onkeydown=e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();if(!go.disabled)$('form').requestSubmit()}};
+$('form').onsubmit=async e=>{
+  e.preventDefault(); $('error').textContent=''; go.disabled=true; go.textContent='Generating…';
+  const said=text.value.trim(), picked=document.querySelector('[name=voice]:checked'), voice=picked.value, speed=+$('speed').value;
+  try{
+    let r;
+    try{r=await fetch('/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:said,voice,speed})})}
+    catch{throw Error('The playground server is not running. Start it again, then retry.')}
+    if(!r.ok)throw Error((await r.json()).error);
+    add(said,picked.parentElement.textContent.trim(),voice,speed,URL.createObjectURL(await r.blob()));
+  }catch(err){$('error').textContent=err.message}
+  finally{go.disabled=false;go.textContent='Generate audio'}
+};
+function add(said,label,voice,speed,url){
+  const li=document.createElement('li'),p=document.createElement('p'),audio=document.createElement('audio'),meta=document.createElement('div'),info=document.createElement('span'),a=document.createElement('a');
+  p.textContent=said; audio.controls=true; audio.src=url; meta.className='meta dim'; info.textContent=label+', '+speed+'×';
+  a.href=url; a.textContent='Download WAV'; a.download=(said.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'speech')+'-'+voice+'.wav';
+  meta.append(info,a); li.append(p,audio,meta); $('list').prepend(li); $('results').hidden=false;
+  document.querySelectorAll('audio').forEach(x=>x.pause()); audio.play().catch(()=>{});
+}
+</script>
+</body>
+</html>
